@@ -1,0 +1,841 @@
+CLIENT METHOD
+======================
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+
+#define PORT 8080
+#define MAX_DATA 1000
+#define MAX_CODE 1100
+
+
+/*--------------------------------------------------
+   Calculate number of parity bits
+--------------------------------------------------*/
+int calculateParityBits(int m)
+{
+    int r = 0;
+
+    while ((1 << r) < (m + r + 1))
+    {
+        r++;
+    }
+
+    return r;
+}
+
+
+/*--------------------------------------------------
+   Convert text into binary
+--------------------------------------------------*/
+void textToBinary(char text[], char binary[])
+{
+    int index = 0;
+
+    for (int i = 0; text[i] != '\0'; i++)
+    {
+        int value = (unsigned char)text[i];
+
+        for (int j = 7; j >= 0; j--)
+        {
+            binary[index++] = ((value >> j) & 1) + '0';
+        }
+    }
+
+    binary[index] = '\0';
+}
+
+
+/*--------------------------------------------------
+   Generate Hamming Code
+--------------------------------------------------*/
+void generateHammingCode(char data[], char hamming[])
+{
+    int m = strlen(data);
+    int r = calculateParityBits(m);
+
+    int totalBits = m + r;
+    int dataIndex = 0;
+
+    /*
+       Place data bits.
+       Positions 1,2,4,8... are parity positions.
+    */
+    for (int position = 1;
+         position <= totalBits;
+         position++)
+    {
+        if ((position & (position - 1)) == 0)
+        {
+            hamming[position - 1] = '0';
+        }
+        else
+        {
+            hamming[position - 1] =
+                data[dataIndex];
+
+            dataIndex++;
+        }
+    }
+
+    /*
+       Calculate parity bits
+    */
+    for (int parity = 1;
+         parity <= totalBits;
+         parity = parity * 2)
+    {
+        int count = 0;
+
+        for (int position = 1;
+             position <= totalBits;
+             position++)
+        {
+            if ((position & parity) != 0)
+            {
+                if (hamming[position - 1] == '1')
+                {
+                    count++;
+                }
+            }
+        }
+
+        if (count % 2 == 0)
+        {
+            hamming[parity - 1] = '0';
+        }
+        else
+        {
+            hamming[parity - 1] = '1';
+        }
+    }
+
+    hamming[totalBits] = '\0';
+}
+
+
+/*--------------------------------------------------
+   Introduce error at selected position
+--------------------------------------------------*/
+void introduceError(char code[], int position)
+{
+    if (code[position - 1] == '0')
+    {
+        code[position - 1] = '1';
+    }
+    else
+    {
+        code[position - 1] = '0';
+    }
+}
+
+
+/*--------------------------------------------------
+   Connect to Server
+--------------------------------------------------*/
+int connectToServer()
+{
+    int socket_fd;
+
+    struct sockaddr_in server_addr;
+
+    socket_fd =
+        socket(AF_INET,
+               SOCK_STREAM,
+               0);
+
+    if (socket_fd < 0)
+    {
+        perror("Socket creation failed");
+        return -1;
+    }
+
+    server_addr.sin_family = AF_INET;
+
+    server_addr.sin_port =
+        htons(PORT);
+
+    server_addr.sin_addr.s_addr =
+        inet_addr("127.0.0.1");
+
+    if (connect(socket_fd,
+                (struct sockaddr *)&server_addr,
+                sizeof(server_addr)) < 0)
+    {
+        perror("Connection failed");
+
+        close(socket_fd);
+
+        return -1;
+    }
+
+    return socket_fd;
+}
+
+
+/*--------------------------------------------------
+   MAIN
+--------------------------------------------------*/
+int main()
+{
+    char text[MAX_DATA];
+    char data[MAX_CODE];
+    char hammingCode[MAX_CODE];
+    char transmittedCode[MAX_CODE];
+
+    int parityBits;
+    int choice;
+    int errorPosition;
+
+    int client_socket;
+
+    printf("========================================\n");
+    printf("          HAMMING CODE - CLIENT\n");
+    printf("========================================\n\n");
+
+
+    /*
+       Input original message.
+       This is NOT Hamming Code input.
+       Hamming Code will be generated automatically.
+    */
+    printf("Enter Data Word: ");
+
+    scanf(" %[^\n]", text);
+
+
+    /*
+       Convert message to binary
+    */
+    textToBinary(text, data);
+
+
+    printf("\nSTEP 1 : Input Data\n");
+    printf("------------------\n");
+
+    printf("Data Word = %s\n", data);
+
+
+    /*
+       Calculate parity bits
+    */
+    parityBits =
+        calculateParityBits(strlen(data));
+
+
+    printf("\nSTEP 2 : Calculate Number of Parity Bits\n");
+    printf("----------------------------------------\n");
+
+    printf("Number of Data Bits = %lu\n",
+           strlen(data));
+
+    printf("Number of Parity Bits = %d\n",
+           parityBits);
+
+
+    /*
+       Generate Hamming Code automatically
+    */
+    generateHammingCode(data,
+                        hammingCode);
+
+
+    /*
+       Copy generated code.
+       This is the code that will be sent.
+    */
+    strcpy(transmittedCode,
+           hammingCode);
+
+
+    printf("\nSTEP 3 : Generate Hamming Code\n");
+    printf("-----------------------------\n");
+
+    printf("Generated Hamming Code =\n");
+    printf("%s\n",
+           hammingCode);
+
+
+    /*
+       Ask whether to introduce error
+    */
+    printf("\nDo you want to introduce error? (1.Yes / 0.No): ");
+
+    scanf("%d", &choice);
+
+
+    /*
+       YES
+    */
+    if (choice == 1)
+    {
+        printf("\nEnter error position (1-%lu): ",
+               strlen(hammingCode));
+
+        scanf("%d",
+              &errorPosition);
+
+
+        if (errorPosition < 1 ||
+            errorPosition > strlen(hammingCode))
+        {
+            printf("Invalid error position!\n");
+
+            return 1;
+        }
+
+
+        /*
+           Flip selected bit
+        */
+        introduceError(transmittedCode,
+                       errorPosition);
+
+
+        printf("\nError Introduced at Position = %d\n",
+               errorPosition);
+
+        printf("\nCode Sent Through Channel =\n");
+
+        printf("%s\n",
+               transmittedCode);
+    }
+
+    /*
+       NO
+    */
+    else
+    {
+        printf("\nNo Error Introduced\n");
+
+        printf("\nCode Sent Through Channel =\n");
+
+        printf("%s\n",
+               transmittedCode);
+    }
+
+
+    /*
+       Connect to Server
+    */
+    client_socket =
+        connectToServer();
+
+
+    if (client_socket < 0)
+    {
+        return 1;
+    }
+
+
+    printf("\nConnected to Server Successfully.\n");
+
+
+    /*
+       Send generated original Hamming Code
+    */
+    send(client_socket,
+         hammingCode,
+         strlen(hammingCode) + 1,
+         0);
+
+
+    /*
+       Send transmitted code
+    */
+    send(client_socket,
+         transmittedCode,
+         strlen(transmittedCode) + 1,
+         0);
+
+
+    printf("Hamming Code Sent Successfully.\n");
+
+
+    close(client_socket);
+
+    return 0;
+}
+
+
+
+SERVER METHOD
+=================
+
+
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+
+#define PORT 8080
+#define MAX_CODE 1100
+
+
+/*--------------------------------------------------
+   Calculate Error Position
+--------------------------------------------------*/
+int calculateErrorPosition(char code[])
+{
+    int totalBits = strlen(code);
+
+    int errorPosition = 0;
+
+    printf("\nSTEP 1 : Error Detection\n");
+    printf("-------------------------\n");
+
+
+    /*
+       Check all parity positions
+    */
+    for (int parity = 1;
+         parity <= totalBits;
+         parity = parity * 2)
+    {
+        int count = 0;
+
+
+        printf("\nChecking P%d\n",
+               parity);
+
+
+        /*
+           Check positions covered
+           by this parity bit
+        */
+        for (int position = 1;
+             position <= totalBits;
+             position++)
+        {
+            if ((position & parity) != 0)
+            {
+                if (code[position - 1] == '1')
+                {
+                    count++;
+                }
+            }
+        }
+
+
+        printf("Number of 1's = %d\n",
+               count);
+
+
+        /*
+           Even parity
+        */
+        if (count % 2 == 0)
+        {
+            printf("P%d : OK\n",
+                   parity);
+        }
+        else
+        {
+            printf("P%d : Error\n",
+                   parity);
+
+            errorPosition =
+                errorPosition + parity;
+        }
+    }
+
+
+    return errorPosition;
+}
+
+
+/*--------------------------------------------------
+   Correct Error
+--------------------------------------------------*/
+void correctError(char code[],
+                  int position)
+{
+    if (code[position - 1] == '0')
+    {
+        code[position - 1] = '1';
+    }
+    else
+    {
+        code[position - 1] = '0';
+    }
+}
+
+
+/*--------------------------------------------------
+   Calculate Hamming Distance
+--------------------------------------------------*/
+int calculateHammingDistance(char original[],
+                             char received[])
+{
+    int distance = 0;
+
+    int length = strlen(original);
+
+    for (int i = 0;
+         i < length;
+         i++)
+    {
+        if (original[i] != received[i])
+        {
+            distance++;
+        }
+    }
+
+    return distance;
+}
+
+
+/*--------------------------------------------------
+   Display Different Positions
+--------------------------------------------------*/
+void displayDifferentPositions(char original[],
+                               char received[])
+{
+    int found = 0;
+
+    printf("Different Positions : ");
+
+    int length = strlen(original);
+
+    for (int i = 0;
+         i < length;
+         i++)
+    {
+        if (original[i] != received[i])
+        {
+            printf("%d ",
+                   i + 1);
+
+            found = 1;
+        }
+    }
+
+    if (found == 0)
+    {
+        printf("None");
+    }
+
+    printf("\n");
+}
+
+
+/*--------------------------------------------------
+   Create Server Socket
+--------------------------------------------------*/
+int createServerSocket()
+{
+    int server_fd;
+
+    struct sockaddr_in server_addr;
+
+
+    server_fd =
+        socket(AF_INET,
+               SOCK_STREAM,
+               0);
+
+
+    if (server_fd < 0)
+    {
+        perror("Socket creation failed");
+
+        return -1;
+    }
+
+
+    server_addr.sin_family =
+        AF_INET;
+
+    server_addr.sin_addr.s_addr =
+        INADDR_ANY;
+
+    server_addr.sin_port =
+        htons(PORT);
+
+
+    if (bind(server_fd,
+             (struct sockaddr *)&server_addr,
+             sizeof(server_addr)) < 0)
+    {
+        perror("Bind failed");
+
+        close(server_fd);
+
+        return -1;
+    }
+
+
+    if (listen(server_fd, 5) < 0)
+    {
+        perror("Listen failed");
+
+        close(server_fd);
+
+        return -1;
+    }
+
+
+    return server_fd;
+}
+
+
+/*--------------------------------------------------
+   MAIN
+--------------------------------------------------*/
+int main()
+{
+    int server_fd;
+    int client_socket;
+
+    struct sockaddr_in client_addr;
+
+    socklen_t addr_size;
+
+
+    char originalCode[MAX_CODE];
+    char receivedCode[MAX_CODE];
+
+
+    int errorPosition;
+    int distance;
+
+
+    /*
+       Create Server Socket
+    */
+    server_fd =
+        createServerSocket();
+
+
+    if (server_fd < 0)
+    {
+        return 1;
+    }
+
+
+    printf("========================================\n");
+    printf("          HAMMING CODE - SERVER\n");
+    printf("========================================\n\n");
+
+
+    printf("Waiting for client to connect...\n");
+
+
+    /*
+       Accept Client
+    */
+    addr_size =
+        sizeof(client_addr);
+
+
+    client_socket =
+        accept(server_fd,
+               (struct sockaddr *)&client_addr,
+               &addr_size);
+
+
+    if (client_socket < 0)
+    {
+        perror("Accept failed");
+
+        close(server_fd);
+
+        return 1;
+    }
+
+
+    printf("Client connected successfully.\n");
+
+
+    /*
+       Receive original Hamming Code
+    */
+    recv(client_socket,
+         originalCode,
+         sizeof(originalCode),
+         0);
+
+
+    /*
+       Receive transmitted Hamming Code
+    */
+    recv(client_socket,
+         receivedCode,
+         sizeof(receivedCode),
+         0);
+
+
+    printf("\n========================================\n");
+    printf("          RECEIVER\n");
+    printf("========================================\n");
+
+
+    printf("\nReceiving Data From Channel...\n");
+
+
+    printf("\nReceived Code =\n");
+
+    printf("%s\n",
+           receivedCode);
+
+
+    /*
+       Display original code
+    */
+    printf("\nOriginal Hamming Code =\n");
+
+    printf("%s\n",
+           originalCode);
+
+
+    /*
+       Error Detection
+    */
+    errorPosition =
+        calculateErrorPosition(receivedCode);
+
+
+    printf("\nError Position Calculation\n");
+    printf("--------------------------\n");
+
+
+    /*
+       No Error
+    */
+    if (errorPosition == 0)
+    {
+        printf("No Error Detected\n");
+    }
+
+
+    /*
+       Error Detected
+    */
+    else
+    {
+        printf("Error Detected at Position = %d\n",
+               errorPosition);
+
+
+        /*
+           Correct error
+        */
+        correctError(receivedCode,
+                     errorPosition);
+
+
+        printf("\nCorrected Hamming Code =\n");
+
+        printf("%s\n",
+               receivedCode);
+    }
+
+
+    /*
+       Hamming Distance
+    */
+    printf("\nSTEP 3 : Hamming Distance\n");
+    printf("-------------------------\n");
+
+
+    displayDifferentPositions(originalCode,
+                              receivedCode);
+
+
+    distance =
+        calculateHammingDistance(originalCode,
+                                 receivedCode);
+
+
+    printf("Hamming Distance = %d\n",
+           distance);
+
+
+    printf("\nTransmission Completed\n");
+
+
+    /*
+       Close sockets
+    */
+    close(client_socket);
+
+    close(server_fd);
+
+
+    return 0;
+}
+
+
+
+=====================================================================
+========================================
+          HAMMING CODE - SERVER
+========================================
+
+Waiting for client to connect...
+
+========================================
+          HAMMING CODE - CLIENT
+========================================
+
+Enter Data Word: HELLO COMPUTER}NETWORK
+
+STEP 1 : Input Data
+------------------
+Data Word = 01001000010001010100110001001100010011110010000001000011010011110100110101010000010101010101010001000101010100100111110101001110010001010101010001010111010011110101001001001011
+
+STEP 2 : Calculate Number of Parity Bits
+----------------------------------------
+Number of Data Bits = 176
+Number of Parity Bits = 8
+
+STEP 3 : Generate Hamming Code
+-----------------------------
+Generated Hamming Code =
+0001100110000101001010100110001100110001001111001000000100001100100111101001101010100000101010101010100010001010101001001111101101001110010001010101010001010111010011110101001001001011
+
+Do you want to introduce error? (1.Yes / 0.No): 
+
+Do you want to introduce error? (1.Yes / 0.No): 0
+
+No Error Introduced
+
+Received Code =
+0001100110000101001010100110001100110001001111001000000100001100100111101001101010100000101010101010100010001010101001001111101101001110010001010101010001010111010011110101001001001011
+
+No Error Detected
+
+Different Positions : None
+Hamming Distance = 0
+
+Transmission Completed
+
+
+Do you want to introduce error? (1.Yes / 0.No): 1
+
+Enter error position (1-184): 50
+
+Error Introduced at Position = 50
+
+Code Sent Through Channel =
+...
+
+Error Detected at Position = 50
+
+Corrected Hamming Code =
+0001100110000101001010100110001100110001001111001000000100001100100111101001101010100000101010101010100010001010101001001111101101001110010001010101010001010111010011110101001001001011
+
+Different Positions : None
+Hamming Distance = 0
+
+Transmission Completed
+
+
+
+
+

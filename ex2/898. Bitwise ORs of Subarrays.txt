@@ -1,0 +1,36 @@
+int compare_ints(const void* a, const void* b) {
+    int arg1 = *(const int*)a;
+    int arg2 = *(const int*)b;
+    if (arg1 < arg2) return -1;
+    if (arg1 > arg2) return 1;
+    return 0;
+}
+
+int subarrayBitwiseORs(int* arr, int arrSize) {
+    int* collected_ors = (int*)malloc(arrSize * 32 * sizeof(int));
+    int total_size = 0;
+    int left = 0;
+    
+    for (int i = 0; i < arrSize; i++) {
+        int right = total_size;
+        collected_ors[total_size++] = arr[i];
+        for (int j = left; j < right; j++) {
+            int new_or = collected_ors[j] | arr[i];
+            
+            if (collected_ors[total_size - 1] != new_or) {
+                collected_ors[total_size++] = new_or;
+            }
+        }
+        left = right;
+    }
+    qsort(collected_ors, total_size, sizeof(int), compare_ints);
+    int unique_count = (total_size > 0) ? 1 : 0;
+    for (int i = 1; i < total_size; i++) {
+        if (collected_ors[i] != collected_ors[i - 1]) {
+            unique_count++;
+        }
+    }
+    
+    free(collected_ors);
+    return unique_count;
+}

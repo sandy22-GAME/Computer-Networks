@@ -1,0 +1,37 @@
+#include <stdlib.h>
+
+// Helper function: literally just counts the 1s in a single number
+int countOnes(int num) {
+    int count = 0;
+    
+    // Keep chopping the number down until there is nothing left
+    while (num > 0) {
+        // If the number is odd, the last binary digit is a 1
+        if (num % 2 == 1) { 
+            count++;
+        }
+        // Divide by 2 to shift all binary digits to the right by one
+        num = num / 2; 
+    }
+    
+    return count;
+}
+
+/**
+ * Note: The returned array must be malloced, assume caller calls free().
+ */
+int* countBits(int n, int* returnSize) {
+    *returnSize = n + 1;
+    int* ans = (int*)malloc((*returnSize) * sizeof(int));
+    if (ans == NULL) {
+        return NULL;
+    }
+    
+    // Go through every single number from 0 to n
+    for (int i = 0; i <= n; i++) {
+        // Count the ones for this specific number and store it
+        ans[i] = countOnes(i);
+    }
+    
+    return ans;
+}

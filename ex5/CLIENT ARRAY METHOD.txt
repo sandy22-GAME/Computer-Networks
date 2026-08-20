@@ -1,0 +1,351 @@
+CLIENT METHOD
+============
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+
+#define PORT 8080
+#define BUFFER_SIZE 1024
+
+// Function declarations
+int createSocket();
+void connectServer(int client_socket);
+void getArray(char input[]);
+void sendArray(int client_socket, char input[]);
+void receiveResult(int client_socket, char buffer[]);
+void closeSocket(int client_socket);
+
+
+// 1. Create Socket
+int createSocket()
+{
+    int client_socket;
+
+    client_socket = socket(AF_INET, SOCK_STREAM, 0);
+
+    if (client_socket < 0)
+    {
+        perror("Socket creation failed");
+        exit(1);
+    }
+
+    printf("Client socket created successfully.\n");
+
+    return client_socket;
+}
+
+
+// 2. Connect to Server
+void connectServer(int client_socket)
+{
+    struct sockaddr_in server_addr;
+
+    server_addr.sin_family = AF_INET;
+    server_addr.sin_port = htons(PORT);
+    server_addr.sin_addr.s_addr = inet_addr("127.0.0.1");
+
+    if (connect(client_socket,
+                (struct sockaddr *)&server_addr,
+                sizeof(server_addr)) < 0)
+    {
+        perror("Connection failed");
+        close(client_socket);
+        exit(1);
+    }
+
+    printf("Connected to server successfully.\n");
+}
+
+
+// 3. Get Array from User
+void getArray(char input[])
+{
+    printf("\nEnter array elements separated by comma: ");
+    scanf("%s", input);
+
+    printf("\nArray entered by client: [%s]\n", input);
+}
+
+
+// 4. Send Array to Server
+void sendArray(int client_socket, char input[])
+{
+    send(client_socket, input, strlen(input) + 1, 0);
+
+    printf("Array sent to server.\n");
+}
+
+
+// 5. Receive Result from Server
+void receiveResult(int client_socket, char buffer[])
+{
+    memset(buffer, 0, BUFFER_SIZE);
+
+    recv(client_socket, buffer, BUFFER_SIZE - 1, 0);
+
+    printf("\nResult received from server:\n");
+    printf("%s\n", buffer);
+}
+
+
+// 6. Close Socket
+void closeSocket(int client_socket)
+{
+    close(client_socket);
+
+    printf("Client socket closed.\n");
+}
+
+
+// Main Function
+int main()
+{
+    int client_socket;
+    char input[BUFFER_SIZE];
+    char buffer[BUFFER_SIZE];
+
+    // Function calls
+
+    client_socket = createSocket();
+
+    connectServer(client_socket);
+
+    getArray(input);
+
+    sendArray(client_socket, input);
+
+    receiveResult(client_socket, buffer);
+
+    closeSocket(client_socket);
+
+    return 0;
+}
+
+SERVER METHOD
+======================
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+
+#define PORT 8080
+#define BUFFER_SIZE 1024
+
+// Function declarations
+int createSocket();
+void bindServer(int server_fd);
+void listenServer(int server_fd);
+int acceptClient(int server_fd);
+void receiveArray(int client_socket, char buffer[]);
+int convertArray(char buffer[], int array[]);
+void displayArray(int array[], int n);
+int calculateSum(int array[], int n);
+void sendResult(int client_socket, int sum);
+void closeSockets(int client_socket, int server_fd);
+
+
+// 1. Create Socket
+int createSocket()
+{
+    int server_fd;
+
+    server_fd = socket(AF_INET, SOCK_STREAM, 0);
+
+    if (server_fd < 0)
+    {
+        perror("Socket creation failed");
+        exit(1);
+    }
+
+    printf("Server socket created successfully.\n");
+
+    return server_fd;
+}
+
+
+// 2. Bind Server
+void bindServer(int server_fd)
+{
+    struct sockaddr_in server_addr;
+
+    server_addr.sin_family = AF_INET;
+    server_addr.sin_addr.s_addr = INADDR_ANY;
+    server_addr.sin_port = htons(PORT);
+
+    if (bind(server_fd, (struct sockaddr *)&server_addr,
+             sizeof(server_addr)) < 0)
+    {
+        perror("Bind failed");
+        close(server_fd);
+        exit(1);
+    }
+
+    printf("Server bind successful.\n");
+}
+
+
+// 3. Listen for Client
+void listenServer(int server_fd)
+{
+    if (listen(server_fd, 5) < 0)
+    {
+        perror("Listen failed");
+        close(server_fd);
+        exit(1);
+    }
+
+    printf("Waiting for client to connect...\n");
+}
+
+
+// 4. Accept Client
+int acceptClient(int server_fd)
+{
+    int client_socket;
+    struct sockaddr_in client_addr;
+    socklen_t addr_size;
+
+    addr_size = sizeof(client_addr);
+
+    client_socket = accept(server_fd,
+                           (struct sockaddr *)&client_addr,
+                           &addr_size);
+
+    if (client_socket < 0)
+    {
+        perror("Client connection failed");
+        close(server_fd);
+        exit(1);
+    }
+
+    printf("Client connected successfully.\n");
+
+    return client_socket;
+}
+
+
+// 5. Receive Array
+void receiveArray(int client_socket, char buffer[])
+{
+    memset(buffer, 0, BUFFER_SIZE);
+
+    recv(client_socket, buffer, BUFFER_SIZE - 1, 0);
+
+    printf("\nReceived array from client: %s\n", buffer);
+}
+
+
+// 6. Convert String to Integer Array
+int convertArray(char buffer[], int array[])
+{
+    int n = 0;
+    char *token;
+
+    token = strtok(buffer, ",");
+
+    while (token != NULL)
+    {
+        array[n] = atoi(token);
+        n++;
+
+        token = strtok(NULL, ",");
+    }
+
+    return n;
+}
+
+
+// 7. Display Array
+void displayArray(int array[], int n)
+{
+    printf("Array: [");
+
+    for (int i = 0; i < n; i++)
+    {
+        printf("%d", array[i]);
+
+        if (i < n - 1)
+            printf(",");
+    }
+
+    printf("]\n");
+}
+
+
+// 8. Calculate Sum
+int calculateSum(int array[], int n)
+{
+    int sum = 0;
+
+    for (int i = 0; i < n; i++)
+    {
+        sum = sum + array[i];
+    }
+
+    return sum;
+}
+
+
+// 9. Send Result
+void sendResult(int client_socket, int sum)
+{
+    char result[100];
+
+    sprintf(result, "Sum of array = %d", sum);
+
+    send(client_socket, result, strlen(result) + 1, 0);
+
+    printf("Result sent to client.\n");
+}
+
+
+// 10. Close Sockets
+void closeSockets(int client_socket, int server_fd)
+{
+    close(client_socket);
+    close(server_fd);
+}
+
+
+// Main Function
+int main()
+{
+    int server_fd;
+    int client_socket;
+    char buffer[BUFFER_SIZE];
+    int array[100];
+    int n;
+    int sum;
+
+    // Function calls
+
+    server_fd = createSocket();
+
+    bindServer(server_fd);
+
+    listenServer(server_fd);
+
+    client_socket = acceptClient(server_fd);
+
+    receiveArray(client_socket, buffer);
+
+    n = convertArray(buffer, array);
+
+    displayArray(array, n);
+
+    sum = calculateSum(array, n);
+
+    printf("Sum of array = %d\n", sum);
+
+    sendResult(client_socket, sum);
+
+    closeSockets(client_socket, server_fd);
+
+    return 0;
+}
+
+

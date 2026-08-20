@@ -1,0 +1,800 @@
+client
+==============
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+
+#define PORT 8080
+#define MAX_DATA 5000
+#define MAX_BINARY 10000
+
+
+/*--------------------------------------------------
+   Convert Text to Binary
+--------------------------------------------------*/
+void textToBinary(char text[], char binary[])
+{
+    int index = 0;
+
+    for (int i = 0; text[i] != '\0'; i++)
+    {
+        int value = (unsigned char)text[i];
+
+        for (int j = 7; j >= 0; j--)
+        {
+            binary[index++] =
+                ((value >> j) & 1) + '0';
+        }
+    }
+
+    binary[index] = '\0';
+}
+
+
+/*--------------------------------------------------
+   Add two 8-bit binary numbers
+   with end-around carry
+--------------------------------------------------*/
+void addBinary(char sum[], char block[])
+{
+    int a = strtol(sum, NULL, 2);
+    int b = strtol(block, NULL, 2);
+
+    int result = a + b;
+
+    /*
+       End-around carry
+    */
+    if (result > 255)
+    {
+        result = (result & 255) + 1;
+    }
+
+    for (int i = 7; i >= 0; i--)
+    {
+        sum[i] = (result % 2) + '0';
+        result = result / 2;
+    }
+
+    sum[8] = '\0';
+}
+
+
+/*--------------------------------------------------
+   Calculate 1's Complement
+--------------------------------------------------*/
+void calculateComplement(char sum[],
+                         char checksum[])
+{
+    for (int i = 0; i < 8; i++)
+    {
+        if (sum[i] == '0')
+        {
+            checksum[i] = '1';
+        }
+        else
+        {
+            checksum[i] = '0';
+        }
+    }
+
+    checksum[8] = '\0';
+}
+
+
+/*--------------------------------------------------
+   Calculate Checksum
+--------------------------------------------------*/
+void calculateChecksum(char binary[],
+                       char checksum[])
+{
+    char sum[9] = "00000000";
+
+    int length = strlen(binary);
+
+    /*
+       Add 0 padding if necessary
+       to make complete 8-bit blocks.
+    */
+    if (length % 8 != 0)
+    {
+        int padding = 8 - (length % 8);
+
+        for (int i = length;
+             i < length + padding;
+             i++)
+        {
+            binary[i] = '0';
+        }
+
+        binary[length + padding] = '\0';
+
+        length = length + padding;
+    }
+
+
+    /*
+       Add each 8-bit block
+    */
+    for (int i = 0;
+         i < length;
+         i = i + 8)
+    {
+        char block[9];
+
+        strncpy(block,
+                binary + i,
+                8);
+
+        block[8] = '\0';
+
+        addBinary(sum, block);
+    }
+
+
+    /*
+       1's complement of final sum
+    */
+    calculateComplement(sum,
+                        checksum);
+}
+
+
+/*--------------------------------------------------
+   Introduce Error
+--------------------------------------------------*/
+void introduceError(char data[],
+                    int position)
+{
+    if (data[position - 1] == '0')
+    {
+        data[position - 1] = '1';
+    }
+    else
+    {
+        data[position - 1] = '0';
+    }
+}
+
+
+/*--------------------------------------------------
+   Connect to Server
+--------------------------------------------------*/
+int connectToServer()
+{
+    int socket_fd;
+
+    struct sockaddr_in server_addr;
+
+
+    socket_fd =
+        socket(AF_INET,
+               SOCK_STREAM,
+               0);
+
+
+    if (socket_fd < 0)
+    {
+        perror("Socket creation failed");
+
+        return -1;
+    }
+
+
+    server_addr.sin_family =
+        AF_INET;
+
+    server_addr.sin_port =
+        htons(PORT);
+
+    server_addr.sin_addr.s_addr =
+        inet_addr("127.0.0.1");
+
+
+    if (connect(socket_fd,
+                (struct sockaddr *)&server_addr,
+                sizeof(server_addr)) < 0)
+    {
+        perror("Connection failed");
+
+        close(socket_fd);
+
+        return -1;
+    }
+
+
+    return socket_fd;
+}
+
+
+/*--------------------------------------------------
+   MAIN
+--------------------------------------------------*/
+int main()
+{
+    char text[MAX_DATA];
+
+    char binary[MAX_BINARY];
+
+    char transmittedData[MAX_BINARY];
+
+    char checksum[9];
+
+    int choice;
+    int errorPosition;
+
+    int client_socket;
+
+
+    printf("========================================================\n");
+    printf("             CHECKSUM - CLIENT / SENDER\n");
+    printf("========================================================\n");
+
+
+    /*
+       Get original data
+    */
+    printf("\nEnter Data Word: ");
+
+    scanf(" %[^\n]", text);
+
+
+    /*
+       Convert text to binary
+    */
+    textToBinary(text,
+                 binary);
+
+
+    strcpy(transmittedData,
+           binary);
+
+
+    printf("\nData in Binary:\n");
+    printf("%s\n",
+           binary);
+
+
+    /*
+       Calculate checksum automatically
+    */
+    calculateChecksum(binary,
+                      checksum);
+
+
+    printf("\nGenerated Checksum\n");
+    printf("------------------\n");
+
+    printf("%s\n",
+           checksum);
+
+
+    /*
+       Ask for error
+    */
+    printf("\nDo you want to introduce error? (1.Yes / 0.No): ");
+
+    scanf("%d",
+          &choice);
+
+
+    /*
+       Introduce error
+    */
+    if (choice == 1)
+    {
+        printf("\nEnter error position (1-%lu): ",
+               strlen(transmittedData));
+
+        scanf("%d",
+              &errorPosition);
+
+
+        if (errorPosition < 1 ||
+            errorPosition > strlen(transmittedData))
+        {
+            printf("Invalid error position!\n");
+
+            return 1;
+        }
+
+
+        introduceError(transmittedData,
+                       errorPosition);
+
+
+        printf("\nError Introduced at Position = %d\n",
+               errorPosition);
+
+
+        printf("\nData Sent Through Channel:\n");
+
+        printf("%s\n",
+               transmittedData);
+    }
+
+
+    /*
+       No error
+    */
+    else
+    {
+        printf("\nNo Error Introduced\n");
+
+
+        printf("\nData Sent Through Channel:\n");
+
+        printf("%s\n",
+               transmittedData);
+    }
+
+
+    /*
+       Connect to Server
+    */
+    client_socket =
+        connectToServer();
+
+
+    if (client_socket < 0)
+    {
+        return 1;
+    }
+
+
+    printf("\nConnected to Server Successfully.\n");
+
+
+    /*
+       Send original data
+    */
+    send(client_socket,
+         binary,
+         strlen(binary) + 1,
+         0);
+
+
+    /*
+       Send transmitted data
+    */
+    send(client_socket,
+         transmittedData,
+         strlen(transmittedData) + 1,
+         0);
+
+
+    /*
+       Send checksum
+    */
+    send(client_socket,
+         checksum,
+         sizeof(checksum),
+         0);
+
+
+    printf("Data and Checksum Sent Successfully.\n");
+
+
+    close(client_socket);
+
+    return 0;
+}
+
+server
+============
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+
+#define PORT 8080
+#define MAX_BINARY 10000
+
+
+/*--------------------------------------------------
+   Add two 8-bit binary numbers
+--------------------------------------------------*/
+void addBinary(char sum[],
+               char block[])
+{
+    int a;
+    int b;
+    int result;
+
+
+    a = strtol(sum,
+               NULL,
+               2);
+
+    b = strtol(block,
+               NULL,
+               2);
+
+
+    result = a + b;
+
+
+    /*
+       End-around carry
+    */
+    if (result > 255)
+    {
+        result =
+            (result & 255) + 1;
+    }
+
+
+    for (int i = 7;
+         i >= 0;
+         i--)
+    {
+        sum[i] =
+            (result % 2) + '0';
+
+        result =
+            result / 2;
+    }
+
+
+    sum[8] = '\0';
+}
+
+
+/*--------------------------------------------------
+   Calculate checksum of received data
+--------------------------------------------------*/
+void calculateChecksum(char binary[],
+                       char checksum[])
+{
+    char sum[9] =
+        "00000000";
+
+    int length =
+        strlen(binary);
+
+
+    /*
+       Add all 8-bit blocks
+    */
+    for (int i = 0;
+         i < length;
+         i = i + 8)
+    {
+        char block[9];
+
+
+        strncpy(block,
+                binary + i,
+                8);
+
+
+        block[8] = '\0';
+
+
+        addBinary(sum,
+                  block);
+    }
+
+
+    /*
+       1's complement
+    */
+    for (int i = 0;
+         i < 8;
+         i++)
+    {
+        if (sum[i] == '0')
+        {
+            checksum[i] = '1';
+        }
+        else
+        {
+            checksum[i] = '0';
+        }
+    }
+
+
+    checksum[8] = '\0';
+}
+
+
+/*--------------------------------------------------
+   Add received data checksum
+--------------------------------------------------*/
+void verifyChecksum(char data[],
+                    char receivedChecksum[],
+                    char finalSum[])
+{
+    char sum[9] =
+        "00000000";
+
+
+    int length =
+        strlen(data);
+
+
+    /*
+       Add all received data blocks
+    */
+    for (int i = 0;
+         i < length;
+         i = i + 8)
+    {
+        char block[9];
+
+
+        strncpy(block,
+                data + i,
+                8);
+
+
+        block[8] = '\0';
+
+
+        addBinary(sum,
+                  block);
+    }
+
+
+    /*
+       Add received checksum
+    */
+    addBinary(sum,
+              receivedChecksum);
+
+
+    strcpy(finalSum,
+           sum);
+}
+
+
+/*--------------------------------------------------
+   Create Server Socket
+--------------------------------------------------*/
+int createServerSocket()
+{
+    int server_fd;
+
+    struct sockaddr_in server_addr;
+
+
+    server_fd =
+        socket(AF_INET,
+               SOCK_STREAM,
+               0);
+
+
+    if (server_fd < 0)
+    {
+        perror("Socket creation failed");
+
+        return -1;
+    }
+
+
+    server_addr.sin_family =
+        AF_INET;
+
+
+    server_addr.sin_addr.s_addr =
+        INADDR_ANY;
+
+
+    server_addr.sin_port =
+        htons(PORT);
+
+
+    if (bind(server_fd,
+             (struct sockaddr *)&server_addr,
+             sizeof(server_addr)) < 0)
+    {
+        perror("Bind failed");
+
+        close(server_fd);
+
+        return -1;
+    }
+
+
+    if (listen(server_fd, 5) < 0)
+    {
+        perror("Listen failed");
+
+        close(server_fd);
+
+        return -1;
+    }
+
+
+    return server_fd;
+}
+
+
+/*--------------------------------------------------
+   MAIN
+--------------------------------------------------*/
+int main()
+{
+    int server_fd;
+    int client_socket;
+
+    struct sockaddr_in client_addr;
+
+    socklen_t addr_size;
+
+
+    char originalData[MAX_BINARY];
+
+    char receivedData[MAX_BINARY];
+
+    char receivedChecksum[9];
+
+    char calculatedChecksum[9];
+
+    char finalSum[9];
+
+
+    /*
+       Create server socket
+    */
+    server_fd =
+        createServerSocket();
+
+
+    if (server_fd < 0)
+    {
+        return 1;
+    }
+
+
+    printf("========================================================\n");
+    printf("             CHECKSUM - SERVER / RECEIVER\n");
+    printf("========================================================\n\n");
+
+
+    printf("Waiting for client to connect...\n");
+
+
+    /*
+       Accept client
+    */
+    addr_size =
+        sizeof(client_addr);
+
+
+    client_socket =
+        accept(server_fd,
+               (struct sockaddr *)&client_addr,
+               &addr_size);
+
+
+    if (client_socket < 0)
+    {
+        perror("Accept failed");
+
+        close(server_fd);
+
+        return 1;
+    }
+
+
+    printf("Client connected successfully.\n");
+
+
+    /*
+       Receive original data
+    */
+    recv(client_socket,
+         originalData,
+         sizeof(originalData),
+         0);
+
+
+    /*
+       Receive transmitted data
+    */
+    recv(client_socket,
+         receivedData,
+         sizeof(receivedData),
+         0);
+
+
+    /*
+       Receive checksum
+    */
+    recv(client_socket,
+         receivedChecksum,
+         sizeof(receivedChecksum),
+         0);
+
+
+    printf("\n========================================================\n");
+    printf("         CHECKSUM VERIFICATION - RECEIVER\n");
+    printf("========================================================\n");
+
+
+    printf("\nOriginal Data:\n");
+
+    printf("%s\n",
+           originalData);
+
+
+    printf("\nReceived Data From Channel:\n");
+
+    printf("%s\n",
+           receivedData);
+
+
+    printf("\nReceived Checksum:\n");
+
+    printf("%s\n",
+           receivedChecksum);
+
+
+    /*
+       Calculate checksum again
+       using received data
+    */
+    calculateChecksum(receivedData,
+                      calculatedChecksum);
+
+
+    printf("\nCalculated Checksum:\n");
+
+    printf("%s\n",
+           calculatedChecksum);
+
+
+    /*
+       Verify using
+       data + received checksum
+    */
+    verifyChecksum(receivedData,
+                   receivedChecksum,
+                   finalSum);
+
+
+    printf("\n========================================================\n");
+    printf("              CHECKSUM VERIFICATION\n");
+    printf("========================================================\n");
+
+
+    printf("\nCurrent Sum + Received Checksum\n");
+
+    printf("Final Sum : %s\n",
+           finalSum);
+
+
+    /*
+       Correct result should be
+       11111111
+    */
+    if (strcmp(finalSum,
+               "11111111") == 0)
+    {
+        printf("\nChecksum Result : CORRECT\n");
+        printf("Status : VALID\n");
+    }
+    else
+    {
+        printf("\nChecksum Result : ERROR\n");
+        printf("Status : INVALID\n");
+    }
+
+
+    printf("\n========================================================\n");
+    printf("           TRANSMISSION COMPLETED\n");
+    printf("========================================================\n");
+
+
+    close(client_socket);
+
+    close(server_fd);
+
+
+    return 0;
+}
